@@ -1,3 +1,3 @@
 # cs111-qc
 
-this is the collectice output i generated during coding class first semesters, the robots are eating everyones faces anyway its not like this helps me get hired ever.
+this is the collective output I generated during cs class first semesters, the robots are eating everyone's faces anyway its not like this helps me get hired ever.
