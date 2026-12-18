@@ -1,0 +1,3 @@
+Editor Information
+---------------
+Editor: nvim (Correct answer)

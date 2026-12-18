@@ -1,0 +1,131 @@
+use std::{
+    fs::File,
+    io::{self, Write, stdin, stdout},
+    mem::{ManuallyDrop, MaybeUninit, forget},
+    ptr::read,
+};
+
+//rust allows you to do stuff like this, so why not.
+type UserParams<'a, const N: usize> = [(&'a str, &'a str); N];
+
+struct InputPanicGuard<'b, 'a, const N: usize> {
+    len: usize,
+    output_buf: &'b mut [MaybeUninit<(String, &'a str)>; N],
+}
+
+impl<'b, 'a, const N: usize> InputPanicGuard<'b, 'a, N> {
+    const fn arm(buf: &'b mut [MaybeUninit<(String, &'a str)>; N]) -> Self {
+        Self {
+            len: 0,
+            output_buf: buf,
+        }
+    }
+
+    fn disarm(self) {
+        forget(self);
+    }
+}
+
+impl<'b, 'a, const N: usize> Drop for InputPanicGuard<'b, 'a, N> {
+    fn drop(&mut self) {
+        for elem in &mut self.output_buf[0..self.len] {
+            unsafe {
+                elem.assume_init_drop();
+            }
+        }
+    }
+}
+
+enum LineType<'a> {
+    Input(&'a str),
+    Static(&'a str),
+}
+
+//where the magic happens
+pub trait CreateUserFile<'a, const N: usize> {
+    fn generate_student_info(&self, file_name: &'a str) -> std::io::Result<()>;
+    fn get_input(&self) -> std::io::Result<[(String, &'a str); N]>;
+
+    fn construct_file(file_name: &'a str, fields: &[(String, &str)]) -> std::io::Result<()>;
+}
+
+impl<'a, const N: usize> CreateUserFile<'a, N> for UserParams<'a, N> {
+    fn generate_student_info(&self, file_name: &'a str) -> std::io::Result<()> {
+        let processed_buf = self.get_input()?;
+        Self::construct_file(file_name, &processed_buf)?;
+        Ok(())
+    }
+
+    fn get_input(&self) -> std::io::Result<[(String, &'a str); N]> {
+        let stdin = stdin();
+        let mut stdout = stdout();
+        let mut input_field = |field_desc: &str| -> io::Result<String> {
+            print!("{field_desc}");
+            stdout.flush()?;
+            let mut out = String::new();
+            stdin.read_line(&mut out)?;
+            Ok(out)
+        };
+
+        let mut out: [MaybeUninit<(String, &'a str)>; N] = [const { MaybeUninit::uninit() }; N];
+        {
+            let mut guard = InputPanicGuard::arm(&mut out);
+            for ((input_desc, output_desc), buf) in self.iter().zip(guard.output_buf.iter_mut()) {
+                match input_field(*input_desc) {
+                    Ok(val) => {
+                        buf.write((val, *output_desc));
+                    }
+                    Err(err) => {
+                        drop(guard);
+                        return Err(err);
+                    }
+                }
+                guard.len += 1;
+            }
+            guard.disarm();
+        }
+
+        //evil illegal cast
+        let initialized: [(String, &'a str); N] = unsafe {
+            let ptr = out.as_ptr() as *const [(String, &'a str); N];
+            read(ptr)
+        };
+        forget(out);
+
+        Ok(initialized)
+    }
+
+    fn construct_file(file_name: &'a str, fields: &[(String, &str)]) -> io::Result<()> {
+        let user_file = File::create(file_name)?;
+
+        //file header
+        writeln!(&user_file, "User Information\n---------------")?;
+
+        for field in fields {
+            write!(&user_file, "{}{}", field.1, &field.0)?;
+        }
+
+        println!("\nInformation has been successfully saved to '{file_name}'");
+        Ok(())
+    }
+}
+
+fn main() -> std::io::Result<()> {
+    //the way this program now works is it takes the name of the field presented to the user
+    //the same field name in the output program and manually generates all the fieds dymamically
+
+    [
+        ("Please enter your information:\n Name: ", "Name: "),
+        (
+            "Computer System (e.g., Windows, MacOS, Linux): ",
+            "Computer System: ",
+        ),
+        (
+            "Previous Programming Experience: ",
+            "Programming Experience: ",
+        ),
+    ]
+    .generate_student_info("user_info.txt")?;
+
+    Ok(())
+}
